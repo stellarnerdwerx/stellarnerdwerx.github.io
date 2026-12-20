@@ -122,6 +122,7 @@
       PS1:'PS1', PS2:'PS2', PS3:'PS3', PS4:'PS4', PS5:'PS5', PSP:'PSP', PS_VITA:'PS Vita', SEGA_CD:'Sega CD',
       SEGA_GENESIS:'Genesis', XBOX:'Xbox', XBOX_360:'Xbox 360', XBOX_ONE:'Xbox One', SEGA_GAMEGEAR:'Game Gear'
     };
+    const ACTOR_GROUPS = { 'Bud Abbott': 'Abbott & Costello', 'Lou Costello': 'Abbott & Costello' };
     const NOT_A_FILM = /SEASON|COMPLETE|SERIES|\bVOL|VOLUME|COLLECTION|EPISODES?|BEST OF/i;
 
     function statRows(sql) {
@@ -179,7 +180,8 @@
           const isFilm = !NOT_A_FILM.test(title);
           if (isFilm) (director || '').split(/[|,]/).map(x => x.trim()).filter(x => !junk.has(x))
             .forEach(x => dir.set(x, (dir.get(x) || 0) + 1));
-          (cast || '').split('|').map(x => x.trim()).filter(x => !junk.has(x))
+          // Comedy duos always share movies, so count them as one act (once per movie)
+          new Set((cast || '').split('|').map(x => x.trim()).filter(x => !junk.has(x)).map(x => ACTOR_GROUPS[x] || x))
             .forEach(x => act.set(x, (act.get(x) || 0) + 1));
           (genres || '').split(/\s+/).filter(Boolean).forEach(x => gen.set(x, (gen.get(x) || 0) + 1));
           if (year > 1900) dec.set(Math.floor(year / 10) * 10, (dec.get(Math.floor(year / 10) * 10) || 0) + 1);
