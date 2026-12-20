@@ -131,6 +131,10 @@
       'Halle Berry', 'Amanda Bearse', 'Marisa Tomei', 'Michelle Rodriguez', 'Drew Barrymore', 'Cate Blanchett',
       'Jennifer Lawrence', 'Mila Kunis', 'Megan Fox'
     ]);
+    // TV box sets are one entry per season; for actor counts a show counts once, however many seasons we own.
+    const TV_SEASON = /(SEASONS?\s*\d|COMPLETE\s+(SERIES|SEASONS?)|SERIES\s+COLLECTION|\bSERIES\s*\d)/i;
+    const TV_STRIP = /[\s:,\-–]*(THE\s+)?(COMPLETE\s+)?(SEASONS?\b.*|SERIES\b.*)$/i;
+    const workKey = (id, title) => TV_SEASON.test(title) ? 'show:' + title.replace(TV_STRIP, '').trim().toUpperCase() : 'id:' + id;
     const NOT_A_FILM = /SEASON|COMPLETE|SERIES|\bVOL|VOLUME|COLLECTION|EPISODES?|BEST OF/i;
 
     function statRows(sql) {
@@ -195,8 +199,9 @@
           if (isFilm) (director || '').split(/[|,]/).map(x => x.trim()).filter(x => !junk.has(x))
             .forEach(x => dir.set(x, (dir.get(x) || 0) + 1));
           // Comedy duos always share movies, so count them as one act (once per movie)
+          const wk = workKey(id, title);
           new Set((cast || '').split('|').map(x => x.trim()).filter(x => !junk.has(x)).map(x => ACTOR_GROUPS[x] || x))
-            .forEach(x => act.set(x, (act.get(x) || 0) + 1));
+            .forEach(x => { if (!act.has(x)) act.set(x, new Set()); act.get(x).add(wk); });
           (genres || '').split(/\s+/).filter(Boolean).forEach(x => gen.set(x, (gen.get(x) || 0) + 1));
           if (year > 1900) dec.set(Math.floor(year / 10) * 10, (dec.get(Math.floor(year / 10) * 10) || 0) + 1);
         }
@@ -204,11 +209,14 @@
         const P = {};
         P.dir = (statPanel('Most-collected directors',
           statBars(topCounts(dir, 8).map(([label, value]) => ({ label, value })))));
-        const men = new Map([...act].filter(([n]) => !FEMALE_ACTORS.has(n)));
-        const women = new Map([...act].filter(([n]) => FEMALE_ACTORS.has(n)));
-        const bars = (m, teal) => statBars(topWithTies(m, 8).map(([label, value]) => ({ label, value })), { teal });
+        const actCounts = new Map([...act].map(([n, works]) => [n, works.size]));
+        const men = new Map([...actCounts].filter(([n]) => !FEMALE_ACTORS.has(n)));
+        const women = new Map([...actCounts].filter(([n]) => FEMALE_ACTORS.has(n)));
+        const toBars = (rows, teal) => statBars(rows.map(([label, value]) => ({ label, value })), { teal });
+        const womenRows = topWithTies(women, 8);              // ties at the cutoff are all shown
+        const menRows = topCounts(men, womenRows.length);      // keep both columns the same length
         P.act = (statPanel('Most-collected actors',
-          `<div class="split"><div><h4>Men</h4>${bars(men, true)}</div><div><h4>Women</h4>${bars(women, false)}</div></div>`, true));
+          `<div class="split"><div><h4>Men</h4>${toBars(menRows, true)}</div><div><h4>Women</h4>${toBars(womenRows, false)}</div></div>`, true));
         P.gen = (statPanel('Top genres <small>(click to browse)</small>',
           statBars(topCounts(gen, 8).map(([label, value]) => ({ label, value,
             click: genreOptions.has(label.toLowerCase()) ? label.toLowerCase() : '' })))));
