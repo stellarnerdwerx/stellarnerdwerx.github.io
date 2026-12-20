@@ -213,7 +213,7 @@
         const men = new Map([...actCounts].filter(([n]) => !FEMALE_ACTORS.has(n)));
         const women = new Map([...actCounts].filter(([n]) => FEMALE_ACTORS.has(n)));
         const toBars = (rows, teal) => statBars(rows.map(([label, value]) => ({ label, value })), { teal });
-        const womenRows = topWithTies(women, 8);              // ties at the cutoff are all shown
+        const womenRows = topWithTies(women, 15);             // ties at the cutoff are all shown
         const menRows = topCounts(men, womenRows.length);      // keep both columns the same length
         P.act = (statPanel('Most-collected actors',
           `<div class="split"><div><h4>Men</h4>${toBars(menRows, true)}</div><div><h4>Women</h4>${toBars(womenRows, false)}</div></div>`, true));
