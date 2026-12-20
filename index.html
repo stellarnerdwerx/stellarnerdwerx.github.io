@@ -55,6 +55,7 @@
     </header>
 
     <main>
+    <div id="home">
     <div class="hero" id="hero">
         <div class="hero-banner">
             <img src="assets/banner3.jpg" alt="Banner showcasing movies, retro video games, and board games" />
@@ -71,6 +72,13 @@
         </div>
     </div>
 
+    <div class="stats" id="stats" aria-label="Collection stats" hidden>
+        <h2>By the numbers</h2>
+        <div class="stat-tiles" id="stat-tiles"></div>
+        <div class="stat-grid" id="stat-grid"></div>
+    </div>
+    </div>
+
     <script>
         function toggleSection(sectionId) {
         // Hide all sections and clear their result lists
@@ -85,7 +93,7 @@
         document.querySelectorAll('.site-nav a').forEach(a => {
             a.classList.toggle('active', a.dataset.section === sectionId);
         });
-        document.getElementById('hero').style.display = sectionId ? 'none' : '';
+        document.getElementById('home').style.display = sectionId ? 'none' : '';
 
         if (!sectionId) {
             history.replaceState(null, '', location.pathname + location.search);
@@ -105,6 +113,160 @@
         if (document.querySelector('.site-nav a[data-section="' + id + '"]')) toggleSection(id);
     });
     </script>
+
+    <script>
+    // ===== "By the numbers" stats, computed live from the sql.js database =====
+    const STAT_PLATFORMS = {
+      NES:'NES', SNES:'SNES', N64:'N64', GAMECUBE:'GameCube', SWITCH:'Switch', SWITCH_2:'Switch 2', WII:'Wii', WII_U:'Wii U',
+      GAMEBOY:'Game Boy', GAMEBOY_COLOR:'Game Boy Color', GAMEBOY_ADVANCE:'Game Boy Advance', DS:'DS', THREE_DS:'3DS',
+      PS1:'PS1', PS2:'PS2', PS3:'PS3', PS4:'PS4', PS5:'PS5', PSP:'PSP', PS_VITA:'PS Vita', SEGA_CD:'Sega CD',
+      SEGA_GENESIS:'Genesis', XBOX:'Xbox', XBOX_360:'Xbox 360', XBOX_ONE:'Xbox One', SEGA_GAMEGEAR:'Game Gear'
+    };
+    const NOT_A_FILM = /SEASON|COMPLETE|SERIES|\bVOL|VOLUME|COLLECTION|EPISODES?|BEST OF/i;
+
+    function statRows(sql) {
+      const res = db.exec(sql);
+      return res.length ? res[0].values : [];
+    }
+    function statBars(items, opts = {}) {
+      const max = Math.max(...items.map(i => i.value), 1);
+      return '<ul class="bars">' + items.map(i => {
+        const clickable = i.click ? ` data-genre="${escHtml(i.click)}" tabindex="0" role="button"` : '';
+        return `<li${clickable}><span class="bar-label">${escHtml(i.label)}</span>
+          <span class="bar-track"><span class="bar-fill ${opts.teal ? 'teal' : ''}" style="width:${(100 * i.value / max).toFixed(1)}%"></span></span>
+          <span class="bar-value">${i.value.toLocaleString()}</span></li>`;
+      }).join('') + '</ul>';
+    }
+    function statPanel(title, body, wide) {
+      return `<div class="stat-panel${wide ? ' wide' : ''}"><h3>${title}</h3>${body}</div>`;
+    }
+    function topCounts(map, n) {
+      return [...map.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, n);
+    }
+    function countUp(el, target) {
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { el.textContent = target.toLocaleString(); return; }
+      const t0 = performance.now();
+      const step = now => {
+        const k = Math.min(1, (now - t0) / 900);
+        el.textContent = Math.round(target * (1 - Math.pow(1 - k, 3))).toLocaleString();
+        if (k < 1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    }
+
+    function renderStats() {
+      try {
+        const movies = statRows("SELECT id, title, year, runtime, rating, genres, director, \"cast\" FROM movies");
+        const nMovies = movies.length;
+        const nGames = statRows("SELECT COUNT(*) FROM games_video")[0][0];
+        const nBoard = statRows("SELECT COUNT(*) FROM games_board")[0][0];
+        const hours = movies.reduce((t, m) => t + (m[3] || 0), 0) / 60;
+
+        const tiles = [
+          { n: nMovies, label: 'Movies & shows', icon: '🎬' },
+          { n: nGames, label: 'Video games', icon: '🎮' },
+          { n: nBoard, label: 'Board games', icon: '🧩' },
+          { n: Math.round(hours / 24), label: 'Days of movies, non-stop', icon: '⏱️' }
+        ];
+        document.getElementById('stat-tiles').innerHTML = tiles.map(t =>
+          `<div class="stat-tile"><span class="stat-icon">${t.icon}</span><span class="stat-num" data-n="${t.n}">0</span><span class="stat-label">${t.label}</span></div>`).join('');
+        document.querySelectorAll('#stat-tiles .stat-num').forEach(el => countUp(el, Number(el.dataset.n)));
+
+        // directors / actors / genres / decades
+        const dir = new Map(), act = new Map(), gen = new Map(), dec = new Map();
+        const junk = new Set(['', 'None Available', 'N/A']);
+        for (const [id, title, year, runtime, rating, genres, director, cast] of movies) {
+          const isFilm = !NOT_A_FILM.test(title);
+          if (isFilm) (director || '').split(/[|,]/).map(x => x.trim()).filter(x => !junk.has(x))
+            .forEach(x => dir.set(x, (dir.get(x) || 0) + 1));
+          (cast || '').split('|').map(x => x.trim()).filter(x => !junk.has(x))
+            .forEach(x => act.set(x, (act.get(x) || 0) + 1));
+          (genres || '').split(/\s+/).filter(Boolean).forEach(x => gen.set(x, (gen.get(x) || 0) + 1));
+          if (year > 1900) dec.set(Math.floor(year / 10) * 10, (dec.get(Math.floor(year / 10) * 10) || 0) + 1);
+        }
+        const genreOptions = new Set([...document.querySelectorAll('#movie-genre option')].map(o => o.value));
+        const panels = [];
+        panels.push(statPanel('Most-collected directors',
+          statBars(topCounts(dir, 8).map(([label, value]) => ({ label, value })))));
+        panels.push(statPanel('Most-collected actors',
+          statBars(topCounts(act, 8).map(([label, value]) => ({ label, value })), { teal: true })));
+        panels.push(statPanel('Top genres <small>(click to browse)</small>',
+          statBars(topCounts(gen, 8).map(([label, value]) => ({ label, value,
+            click: genreOptions.has(label.toLowerCase()) ? label.toLowerCase() : '' })))));
+
+        // decades as columns
+        const decs = [...dec.entries()].sort((a, b) => a[0] - b[0]);
+        const dmax = Math.max(...decs.map(d => d[1]));
+        panels.push(statPanel('Movies by decade',
+          '<div class="cols">' + decs.map(([d, n]) =>
+            `<div class="col"><span class="col-val">${n}</span><span class="col-bar" style="height:${(100 * n / dmax).toFixed(1)}%"></span><span class="col-label">${d}s</span></div>`).join('') + '</div>', true));
+
+        // formats
+        const fmtRow = statRows("SELECT SUM(CAST(dvd AS INT)), SUM(CAST(bluray AS INT)), SUM(CAST(three_d AS INT)), SUM(CAST(four_k AS INT)), SUM(CAST(digital AS INT)) FROM movies")[0];
+        panels.push(statPanel('How we own them', statBars([
+          { label: 'DVD', value: fmtRow[0] || 0 }, { label: 'Blu-ray', value: fmtRow[1] || 0 },
+          { label: 'Blu-ray 3D', value: fmtRow[2] || 0 }, { label: 'Digital', value: fmtRow[4] || 0 },
+          { label: '4K', value: fmtRow[3] || 0 }], { teal: true })));
+
+        // consoles
+        const cols = Object.keys(STAT_PLATFORMS);
+        const plat = statRows('SELECT ' + cols.map(c => `SUM(CAST(${c} AS INT))`).join(', ') + ' FROM games_video')[0];
+        const platItems = cols.map((c, i) => ({ label: STAT_PLATFORMS[c], value: plat[i] || 0 }))
+          .sort((a, b) => b.value - a.value).slice(0, 8);
+        panels.push(statPanel('Games by console', statBars(platItems)));
+
+        // fun facts
+        const films = movies.filter(m => !NOT_A_FILM.test(m[1]));
+        const dated = films.filter(m => m[2] > 1900).sort((a, b) => a[2] - b[2])[0];
+        const rated = films.filter(m => m[4] > 0 && m[4] <= 10 && m[3] >= 70).sort((a, b) => b[4] - a[4])[0];
+        const longest = films.filter(m => m[3] > 0 && m[3] < 400).sort((a, b) => b[3] - a[3])[0];
+        const newest = movies.filter(m => m[2] > 0).sort((a, b) => b[2] - a[2])[0];
+        const fact = (icon, k, m, extra) => m ? `<li><span class="fact-icon">${icon}</span><span><strong>${k}</strong><br>${escHtml(m[1])} <em>${extra}</em></span></li>` : '';
+        panels.push(statPanel('Fun facts', '<ul class="facts">' +
+          fact('📼', 'Oldest film', dated, `(${dated && dated[2]})`) +
+          fact('⭐', 'Highest rated', rated, `(★ ${rated && rated[4]})`) +
+          fact('🛋️', 'Longest movie', longest, `(${longest && Math.floor(longest[3] / 60)}h ${longest && longest[3] % 60}m)`) +
+          fact('🆕', 'Newest release', newest, `(${newest && newest[2]})`) +
+          '</ul>'));
+
+        document.getElementById('stat-grid').innerHTML = panels.join('') + '<div id="stat-favs"></div>';
+        document.getElementById('stats').hidden = false;
+        renderFamilyFavorites();
+      } catch (e) {
+        console.error('Could not build stats:', e);
+      }
+    }
+
+    // Family favorites: movies either of us liked (public liked-counts only, no names attached)
+    function renderFamilyFavorites() {
+      const host = document.getElementById('stat-favs');
+      if (!host || !db) return;
+      const ids = Object.keys(likedCounts || {}).filter(id => likedCounts[id] >= 1);
+      if (!ids.length) { host.className = ''; host.innerHTML = ''; return; }
+      const res = db.exec(`SELECT id, title, year, rating, runtime FROM movies WHERE id IN (${ids.map(Number).join(',')})`);
+      const all = res.length ? res[0].values : [];
+      const both = all.filter(r => likedCounts[r[0]] >= 2).length;
+      // Showcase: loved-by-both first, then best IMDb rating (real films only)
+      const rows = all.filter(r => r[4] >= 70 && r[3] > 0 && r[3] <= 10 && !NOT_A_FILM.test(r[1]))
+        .sort((a, b) => likedCounts[b[0]] - likedCounts[a[0]] || b[3] - a[3]).slice(0, 10);
+      host.className = 'stat-panel wide';
+      host.innerHTML = `<h3>Family favorites <small>(${all.length} movies liked${both ? ', ' + both + ' loved by both of us' : ''} &middot; top picks below)</small></h3><div class="chips">` +
+        rows.map(r => `<span class="chip">${likedCounts[r[0]] >= 2 ? '👍👍' : '👍'} ${escHtml(r[1])}${r[2] ? ' <em>' + r[2] + '</em>' : ''}</span>`).join('') + '</div>';
+    }
+
+    // Clicking a genre bar jumps to Movies filtered by that genre
+    document.addEventListener('click', e => {
+      const li = e.target.closest('#stat-grid li[data-genre]');
+      if (!li) return;
+      toggleSection('movies');
+      document.getElementById('movie-genre').value = li.dataset.genre;
+      searchMovies();
+    });
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && e.target.matches('#stat-grid li[data-genre]')) e.target.click();
+    });
+    </script>
+
     <!-- Movies Section -->
     <section id="movies" style="display:none">
         <h2>Movies</h2>
@@ -230,6 +392,7 @@ async function fetchLikedCounts() {
     likedCounts = {};
   }
   if (db) searchMovies(); // re-render any already-visible cards once counts arrive
+  if (db && typeof renderFamilyFavorites === 'function') renderFamilyFavorites();
 }
 
 function escHtml(str) {
@@ -394,6 +557,7 @@ async function loadDatabase() {
     const buffer = await response.arrayBuffer();
     db = new SQL.Database(new Uint8Array(buffer));
     console.log('Database loaded successfully!');
+    renderStats();
     
     // Verify database with test query
     const testQuery = db.exec("SELECT * FROM movies LIMIT 1");
