@@ -123,6 +123,14 @@
       SEGA_GENESIS:'Genesis', XBOX:'Xbox', XBOX_360:'Xbox 360', XBOX_ONE:'Xbox One', SEGA_GAMEGEAR:'Game Gear'
     };
     const ACTOR_GROUPS = { 'Bud Abbott': 'Abbott & Costello', 'Lou Costello': 'Abbott & Costello' };
+    // The db has no gender data. Women among the actors with 9+ appearances are listed here;
+    // everyone else is shown as a man. Add new women here as your collection grows.
+    const FEMALE_ACTORS = new Set([
+      'Christina Applegate', 'Angelina Jolie', 'Scarlett Johansson', 'Sigourney Weaver', 'Natalie Portman',
+      'Winona Ryder', 'Cameron Diaz', 'Kaley Cuoco', 'Mayim Bialik', 'Anne Hathaway', 'Kate Beckinsale',
+      'Halle Berry', 'Amanda Bearse', 'Marisa Tomei', 'Michelle Rodriguez', 'Drew Barrymore', 'Cate Blanchett',
+      'Jennifer Lawrence', 'Mila Kunis', 'Megan Fox'
+    ]);
     const NOT_A_FILM = /SEASON|COMPLETE|SERIES|\bVOL|VOLUME|COLLECTION|EPISODES?|BEST OF/i;
 
     function statRows(sql) {
@@ -138,11 +146,17 @@
           <span class="bar-value">${i.value.toLocaleString()}</span></li>`;
       }).join('') + '</ul>';
     }
-    function statPanel(title, body, wide) {
-      return `<div class="stat-panel${wide ? ' wide' : ''}"><h3>${title}</h3>${body}</div>`;
+    function statPanel(title, body, wide, span2) {
+      return `<div class="stat-panel${wide ? ' wide' : ''}${span2 ? ' span2' : ''}"><h3>${title}</h3>${body}</div>`;
     }
     function topCounts(map, n) {
       return [...map.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, n);
+    }
+    function topWithTies(map, n) {
+      const sorted = [...map.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+      if (sorted.length <= n) return sorted;
+      const cutoff = sorted[n - 1][1];
+      return sorted.filter(e => e[1] >= cutoff);
     }
     function countUp(el, target) {
       if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) { el.textContent = target.toLocaleString(); return; }
@@ -187,25 +201,28 @@
           if (year > 1900) dec.set(Math.floor(year / 10) * 10, (dec.get(Math.floor(year / 10) * 10) || 0) + 1);
         }
         const genreOptions = new Set([...document.querySelectorAll('#movie-genre option')].map(o => o.value));
-        const panels = [];
-        panels.push(statPanel('Most-collected directors',
+        const P = {};
+        P.dir = (statPanel('Most-collected directors',
           statBars(topCounts(dir, 8).map(([label, value]) => ({ label, value })))));
-        panels.push(statPanel('Most-collected actors',
-          statBars(topCounts(act, 8).map(([label, value]) => ({ label, value })), { teal: true })));
-        panels.push(statPanel('Top genres <small>(click to browse)</small>',
+        const men = new Map([...act].filter(([n]) => !FEMALE_ACTORS.has(n)));
+        const women = new Map([...act].filter(([n]) => FEMALE_ACTORS.has(n)));
+        const bars = (m, teal) => statBars(topWithTies(m, 8).map(([label, value]) => ({ label, value })), { teal });
+        P.act = (statPanel('Most-collected actors',
+          `<div class="split"><div><h4>Men</h4>${bars(men, true)}</div><div><h4>Women</h4>${bars(women, false)}</div></div>`, true));
+        P.gen = (statPanel('Top genres <small>(click to browse)</small>',
           statBars(topCounts(gen, 8).map(([label, value]) => ({ label, value,
             click: genreOptions.has(label.toLowerCase()) ? label.toLowerCase() : '' })))));
 
         // decades as columns
         const decs = [...dec.entries()].sort((a, b) => a[0] - b[0]);
         const dmax = Math.max(...decs.map(d => d[1]));
-        panels.push(statPanel('Movies by decade',
+        P.dec = (statPanel('Movies by decade',
           '<div class="cols">' + decs.map(([d, n]) =>
             `<div class="col"><span class="col-val">${n}</span><span class="col-bar" style="height:${(100 * n / dmax).toFixed(1)}%"></span><span class="col-label">${d}s</span></div>`).join('') + '</div>', true));
 
         // formats
         const fmtRow = statRows("SELECT SUM(CAST(dvd AS INT)), SUM(CAST(bluray AS INT)), SUM(CAST(three_d AS INT)), SUM(CAST(four_k AS INT)), SUM(CAST(digital AS INT)) FROM movies")[0];
-        panels.push(statPanel('How we own them', statBars([
+        P.fmt = (statPanel('How we own them', statBars([
           { label: 'DVD', value: fmtRow[0] || 0 }, { label: 'Blu-ray', value: fmtRow[1] || 0 },
           { label: 'Blu-ray 3D', value: fmtRow[2] || 0 }, { label: 'Digital', value: fmtRow[4] || 0 },
           { label: '4K', value: fmtRow[3] || 0 }], { teal: true })));
@@ -215,7 +232,7 @@
         const plat = statRows('SELECT ' + cols.map(c => `SUM(CAST(${c} AS INT))`).join(', ') + ' FROM games_video')[0];
         const platItems = cols.map((c, i) => ({ label: STAT_PLATFORMS[c], value: plat[i] || 0 }))
           .sort((a, b) => b.value - a.value).slice(0, 8);
-        panels.push(statPanel('Games by console', statBars(platItems)));
+        P.con = (statPanel('Games by console', statBars(platItems)));
 
         // fun facts
         const films = movies.filter(m => !NOT_A_FILM.test(m[1]));
@@ -224,13 +241,14 @@
         const longest = films.filter(m => m[3] > 0 && m[3] < 400).sort((a, b) => b[3] - a[3])[0];
         const newest = movies.filter(m => m[2] > 0).sort((a, b) => b[2] - a[2])[0];
         const fact = (icon, k, m, extra) => m ? `<li><span class="fact-icon">${icon}</span><span><strong>${k}</strong><br>${escHtml(m[1])} <em>${extra}</em></span></li>` : '';
-        panels.push(statPanel('Fun facts', '<ul class="facts">' +
+        P.facts = (statPanel('Fun facts', '<ul class="facts">' +
           fact('📼', 'Oldest film', dated, `(${dated && dated[2]})`) +
           fact('⭐', 'Highest rated', rated, `(★ ${rated && rated[4]})`) +
           fact('🛋️', 'Longest movie', longest, `(${longest && Math.floor(longest[3] / 60)}h ${longest && longest[3] % 60}m)`) +
           fact('🆕', 'Newest release', newest, `(${newest && newest[2]})`) +
-          '</ul>'));
+          '</ul>', false, true));
 
+        const panels = [P.dir, P.gen, P.fmt, P.act, P.dec, P.con, P.facts];
         document.getElementById('stat-grid').innerHTML = panels.join('') + '<div id="stat-favs"></div>';
         document.getElementById('stats').hidden = false;
         renderFamilyFavorites();
