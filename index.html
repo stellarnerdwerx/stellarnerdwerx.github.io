@@ -141,12 +141,21 @@
       const res = db.exec(sql);
       return res.length ? res[0].values : [];
     }
+    function initials(name) {
+      return name.replace(/&/g, ' ').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+    }
     function statBars(items, opts = {}) {
       const max = Math.max(...items.map(i => i.value), 1);
-      return '<ul class="bars">' + items.map(i => {
+      const photo = !!opts.photos;
+      const scale = photo ? 0.86 : 1;   // leave room at the end of the bar for the bubble
+      return `<ul class="bars${photo ? ' photo' : ''}">` + items.map((i, n) => {
         const clickable = i.click ? ` data-genre="${escHtml(i.click)}" tabindex="0" role="button"` : '';
-        return `<li${clickable}><span class="bar-label">${escHtml(i.label)}</span>
-          <span class="bar-track"><span class="bar-fill ${opts.teal ? 'teal' : ''}" style="width:${(100 * i.value / max).toFixed(1)}%"></span></span>
+        const w = (100 * scale * i.value / max).toFixed(1);
+        const bubble = photo ? `<span class="bubble" style="left:${w}%" data-initials="${escHtml(initials(i.label))}">${
+          opts.photos[i.label] ? `<img src="${escHtml(opts.photos[i.label])}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.parentNode.classList.add('noimg');this.remove()">` : ''}</span>` : '';
+        const noimg = photo && !opts.photos[i.label];
+        return `<li${clickable} style="--i:${n}"><span class="bar-label">${escHtml(i.label)}</span>
+          <span class="bar-track"><span class="bar-fill ${opts.teal ? 'teal' : ''}" style="width:${w}%"></span>${noimg ? bubble.replace('class="bubble"', 'class="bubble noimg"') : bubble}</span>
           <span class="bar-value">${i.value.toLocaleString()}</span></li>`;
       }).join('') + '</ul>';
     }
@@ -173,7 +182,9 @@
       requestAnimationFrame(step);
     }
 
-    function renderStats() {
+    async function renderStats() {
+      let photos = {};
+      try { photos = await (await fetch('assets/actor_photos.json')).json(); } catch (e) { /* bubbles fall back to initials */ }
       try {
         const movies = statRows("SELECT id, title, year, runtime, rating, genres, director, \"cast\" FROM movies");
         const nMovies = movies.length;
@@ -212,12 +223,12 @@
         const actCounts = new Map([...act].map(([n, works]) => [n, works.size]));
         const men = new Map([...actCounts].filter(([n]) => !FEMALE_ACTORS.has(n)));
         const women = new Map([...actCounts].filter(([n]) => FEMALE_ACTORS.has(n)));
-        const toBars = (rows, teal) => statBars(rows.map(([label, value]) => ({ label, value })), { teal });
+        const toBars = (rows, teal) => statBars(rows.map(([label, value]) => ({ label, value })), { teal, photos });
         const womenRows = topWithTies(women, 15);             // ties at the cutoff are all shown
         const menRows = topCounts(men, womenRows.length);      // keep both columns the same length
-        P.act = (statPanel('Most-collected actors',
-          `<div class="split"><div><h4>Men</h4>${toBars(menRows, true)}</div><div><h4>Women</h4>${toBars(womenRows, false)}</div></div>`, true));
-        P.gen = (statPanel('Top genres <small>(click to browse)</small>',
+        P.act = (statPanel('Most-collected actors <small>(scroll for more)</small>',
+          `<div class="split-scroll" id="actor-scroll"><div class="split"><div><h4>Men</h4>${toBars(menRows, true)}</div><div><h4>Women</h4>${toBars(womenRows, false)}</div></div></div>`, true));
+                P.gen = (statPanel('Top genres <small>(click to browse)</small>',
           statBars(topCounts(gen, 8).map(([label, value]) => ({ label, value,
             click: genreOptions.has(label.toLowerCase()) ? label.toLowerCase() : '' })))));
 
@@ -259,6 +270,12 @@
         const panels = [P.dir, P.gen, P.fmt, P.act, P.dec, P.con, P.facts];
         document.getElementById('stat-grid').innerHTML = panels.join('') + '<div id="stat-favs"></div>';
         document.getElementById('stats').hidden = false;
+        const sc = document.getElementById('actor-scroll');
+        if (sc) {
+          const upd = () => sc.classList.toggle('at-end', sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 4);
+          sc.addEventListener('scroll', upd, { passive: true });
+          upd();
+        }
         renderFamilyFavorites();
       } catch (e) {
         console.error('Could not build stats:', e);
@@ -281,6 +298,40 @@
       host.innerHTML = `<h3>Family favorites <small>(${all.length} movies liked${both ? ', ' + both + ' loved by both of us' : ''} &middot; top picks below)</small></h3><div class="chips">` +
         rows.map(r => `<span class="chip">${likedCounts[r[0]] >= 2 ? '👍👍' : '👍'} ${escHtml(r[1])}${r[2] ? ' <em>' + r[2] + '</em>' : ''}</span>`).join('') + '</div>';
     }
+
+
+    // ===== Hover/tap a photo bubble to see a big portrait (floats above the scrolling tile, so it never gets clipped) =====
+    (function () {
+      const zoom = document.createElement('div');
+      zoom.id = 'bubble-zoom';
+      zoom.innerHTML = '<div class="zoom-ring"><img alt=""></div><span class="zoom-name"></span>';
+      document.body.appendChild(zoom);
+      const zImg = zoom.querySelector('img'), zName = zoom.querySelector('.zoom-name');
+
+      window.showBubbleZoom = function (bubble) {
+        const img = bubble.querySelector('img');
+        if (!img) return;
+        zImg.src = img.currentSrc || img.src;
+        zName.textContent = bubble.closest('li').querySelector('.bar-label').textContent;
+        const size = 176, label = 40, r = bubble.getBoundingClientRect();
+        let top = r.top - size - label - 8;
+        if (top < 8) top = r.bottom + 10;                       // no room above: show below
+        const left = Math.min(Math.max(8, r.left + r.width / 2 - size / 2), window.innerWidth - size - 8);
+        zoom.style.top = top + 'px';
+        zoom.style.left = left + 'px';
+        zoom.classList.add('show');
+      };
+      window.hideBubbleZoom = () => zoom.classList.remove('show');
+
+      document.addEventListener('mouseover', e => { const b = e.target.closest('.bubble'); if (b) showBubbleZoom(b); });
+      document.addEventListener('mouseout', e => { if (e.target.closest('.bubble')) hideBubbleZoom(); });
+      // touch screens: tap a bubble to show it, tap anywhere else to dismiss
+      document.addEventListener('click', e => {
+        const b = e.target.closest('.bubble');
+        if (b && window.matchMedia('(hover: none)').matches) showBubbleZoom(b); else if (!b) hideBubbleZoom();
+      });
+      window.addEventListener('scroll', hideBubbleZoom, { passive: true, capture: true });
+    })();
 
     // Clicking a genre bar jumps to Movies filtered by that genre
     document.addEventListener('click', e => {
