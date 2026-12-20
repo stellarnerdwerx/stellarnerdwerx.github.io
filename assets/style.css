@@ -389,7 +389,6 @@ button:disabled {
   grid-template-columns: repeat(auto-fill, minmax(165px, 1fr));
   gap: 1.1rem;
 }
-#vgame-list,
 #bgame-list {
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
 }
@@ -398,7 +397,6 @@ button:disabled {
   perspective: 1200px;
   aspect-ratio: 2 / 3.35;
 }
-.vgame-item.flip-card,
 .bgame-item.flip-card {
   aspect-ratio: 3 / 4;
 }
@@ -443,9 +441,10 @@ button:disabled {
   background: var(--surface-3);
 }
 
-/* Video/board game art is square-ish or landscape: show it whole */
-.vgame-item.flip-card .card-poster,
-.bgame-item.flip-card .card-poster {
+/* Board game art is square-ish: show it whole. Video games use portrait cover art,
+   except the few that still have a landscape screenshot (RAWG) as a fallback. */
+.bgame-item.flip-card .card-poster,
+.vgame-item.flip-card .card-poster[src*="media.rawg.io"] {
   object-fit: contain;
   background: #0f0d17;
 }
