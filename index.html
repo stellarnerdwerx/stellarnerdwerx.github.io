@@ -10,6 +10,10 @@
     <!-- End Google Tag Manager -->
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <meta name="theme-color" content="#0c0a14">
     <link rel="stylesheet" href="assets/style.css">
     <link rel="apple-touch-icon" href="assets/icon2.png">
     <link rel="icon" href="assets/icon2.png" type="image/x-icon">
@@ -21,25 +25,20 @@
 <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-5FWJKVCV"
     height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
     <!-- End Google Tag Manager (noscript) -->
-    <header>
-        <div id="banner">
-            <img src="assets/banner3.jpg" alt="Banner showcasing movies, retro video games, and board games" />
-        </div>
-        
-        <!-- <h1>Welcome to StellarSearch!</h1> -->
-        <p style="font-family: 'Courier Prime', 'Roboto Mono', monospace; font-size: 1.1em; line-height: 1.6;">
-            Explore our family's curated collection of physical media, including movies, video games, and board games. Discover and enjoy our favorite entertainment from different eras and genres. Whether you're in the mood for a cinematic classic, retro video game or tabletop adventure, this is your guide to all of our favorites!
-            <br><br>Start by selecting an option below.
-        </p>
-    </header>
+    <header class="topbar">
+        <button type="button" class="brand" onclick="toggleSection(null)" aria-label="StellarSearch home">
+            <img src="assets/icon2.png" alt="">
+            <span>Stellar<em>Search</em></span>
+        </button>
 
-    <nav>
-        <ul>
-            <li><a href="#movies" onclick="toggleSection('movies')">Movies</a></li>
-            <li><a href="#games" onclick="toggleSection('games')">Video Games</a></li>
-            <li><a href="#boardgames" onclick="toggleSection('boardgames')">Board Games</a></li>
-            <li><a href="#randomizer" onclick="toggleSection('randomizer')">🎲 Pick For Me</a></li>
-        </ul>
+        <nav class="site-nav" aria-label="Main">
+            <ul>
+                <li><a href="#movies" data-section="movies" onclick="toggleSection('movies')">Movies</a></li>
+                <li><a href="#games" data-section="games" onclick="toggleSection('games')">Video Games</a></li>
+                <li><a href="#boardgames" data-section="boardgames" onclick="toggleSection('boardgames')">Board Games</a></li>
+                <li><a href="#randomizer" data-section="randomizer" onclick="toggleSection('randomizer')">🎲 Pick For Me</a></li>
+            </ul>
+        </nav>
 
         <!-- Who's browsing: log in to mark movies seen / want-to-watch / liked -->
         <div class="watch-auth" id="watch-auth">
@@ -53,28 +52,58 @@
             Signed in as <strong id="watch-auth-name"></strong> &middot; <button onclick="watchLogout()">Log Out</button>
           </div>
         </div>
-    </nav>
+    </header>
+
+    <main>
+    <div class="hero" id="hero">
+        <div class="hero-banner">
+            <img src="assets/banner3.jpg" alt="Banner showcasing movies, retro video games, and board games" />
+        </div>
+        <div class="hero-content">
+            <h1>Our family's<br><em>physical media</em> library</h1>
+            <p>Explore our curated collection of movies, video games, and board games from every era and genre. Whether you're in the mood for a cinematic classic, a retro game or a tabletop adventure, this is your guide to all of our favorites.</p>
+            <div class="tiles">
+                <button type="button" class="tile" onclick="toggleSection('movies')"><span class="tile-icon">🎬</span><span>Movies<small>DVD, Blu-ray, 3D &amp; 4K</small></span></button>
+                <button type="button" class="tile" onclick="toggleSection('games')"><span class="tile-icon">🎮</span><span>Video Games<small>Retro to modern</small></span></button>
+                <button type="button" class="tile" onclick="toggleSection('boardgames')"><span class="tile-icon">🧩</span><span>Board Games<small>Tabletop nights</small></span></button>
+                <button type="button" class="tile" onclick="toggleSection('randomizer')"><span class="tile-icon">🎲</span><span>Pick For Me<small>Can't decide?</small></span></button>
+            </div>
+        </div>
+    </div>
+
     <script>
         function toggleSection(sectionId) {
-        // Get all sections
-        const sections = document.querySelectorAll('section');
-        
-        // Hide all sections
-        sections.forEach(section => {
+        // Hide all sections and clear their result lists
+        document.querySelectorAll('section').forEach(section => {
             section.style.display = 'none';
-        });
-        
-        // Clear content from all sections
-        sections.forEach(section => {
             section.querySelectorAll('ul').forEach(list => {
-                list.innerHTML = ''; // Clear the list items
+                list.innerHTML = '';
             });
-    });
+        });
 
-    // Show the clicked section
-    const sectionToShow = document.getElementById(sectionId);
-    sectionToShow.style.display = 'block';
-}
+        // Highlight the active nav tab; show the landing hero only on the home view
+        document.querySelectorAll('.site-nav a').forEach(a => {
+            a.classList.toggle('active', a.dataset.section === sectionId);
+        });
+        document.getElementById('hero').style.display = sectionId ? 'none' : '';
+
+        if (!sectionId) {
+            history.replaceState(null, '', location.pathname + location.search);
+            window.scrollTo({ top: 0 });
+            return;
+        }
+
+        const sectionToShow = document.getElementById(sectionId);
+        sectionToShow.style.display = 'block';
+        if (location.hash !== '#' + sectionId) history.replaceState(null, '', '#' + sectionId);
+        window.scrollTo({ top: 0 });
+    }
+
+    // Deep links like index.html#movies open that section on load
+    window.addEventListener('DOMContentLoaded', () => {
+        const id = location.hash.slice(1);
+        if (document.querySelector('.site-nav a[data-section="' + id + '"]')) toggleSection(id);
+    });
     </script>
     <!-- Movies Section -->
     <section id="movies" style="display:none">
@@ -1329,11 +1358,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
     
 
-</body>
+    </main>
 <footer>
   <p>&copy; 2025 StellarSearch. 🎬🎮🎲</p>
   <a href="https://boardgamegeek.com" target="_blank" rel="noopener" class="bgg-attribution">
     <img src="https://cf.geekdo-images.com/HZy35cmzmmyV9BarSuk6ug__small/img/gbE7sulIurZE_Tx8EQJXnZSKI6w=/fit-in/200x150/filters:strip_icc()/pic7779581.png" alt="Powered by BoardGameGeek">
   </a>
 </footer>
+</body>
 </html>
